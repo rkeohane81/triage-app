@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Provider Dashboard</title>
+<style>
+  :root { --bg:#f6f8fa; --card:#fff; --ink:#1b2733; --muted:#5f6f7d; --accent:#0b6e99; --line:#dde3e9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:10px 16px; display:flex; justify-content:space-between; align-items:center; }
+  h1 { font-size:1.1rem; margin:0; }
+  .wrap { display:grid; grid-template-columns:minmax(300px,380px) 1fr; gap:14px; padding:14px; }
+  @media (max-width:800px){ .wrap{ grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+  .case { display:block; width:100%; text-align:left; background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:8px; cursor:pointer; font:inherit; color:inherit; }
+  .case.active { outline:2px solid var(--accent); }
+  .case.done { opacity:.6; }
+  .badge { display:inline-block; font-size:.75rem; font-weight:600; padding:1px 8px; border-radius:99px; color:#fff; }
+  .emergency{background:#b3261e} .urgent_care{background:#d9822b} .convenience_care{background:#0b6e99} .self_care{background:#2e7d32}
+  .muted { color:var(--muted); font-size:.85rem; }
+  pre { white-space:pre-wrap; background:#f1f4f7; padding:10px; border-radius:8px; margin:6px 0; font:inherit; }
+  .chat .m { padding:6px 10px; border-radius:10px; margin:4px 0; max-width:90%; white-space:pre-wrap; }
+  .chat .user { background:#e6f1f7; } .chat .assistant { background:#f1f4f7; margin-left:auto; }
+  select, textarea, input, button { font:inherit; padding:8px; border:1px solid var(--line); border-radius:8px; }
+  textarea { width:100%; min-height:70px; }
+  button.primary { background:var(--accent); color:#fff; border:0; cursor:pointer; }
+  .hidden{display:none}
+  .warn { background:#fff4e5; border:1px solid #f1d0a1; border-radius:8px; padding:8px; margin:6px 0; }
+</style>
+</head>
+<body>
+<header><h1>Provider Dashboard</h1><span><input id="tok" type="password" placeholder="Provider token"> <button id="login" class="primary">Sign in</button></span></header>
+<div class="muted" style="padding:8px 16px 0">Prototype with fake data only. Do not enter real patient information.</div>
+<div class="wrap">
+  <div><div class="card"><strong>Queue</strong> <span class="muted">(unreviewed first, highest acuity first)</span><div id="queue" style="margin-top:8px"></div></div></div>
+  <div class="card" id="detail"><span class="muted">Select a case.</span></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const LABEL = { emergency:'Emergency', urgent_care:'Urgent care', convenience_care:'Convenience care', self_care:'Self-care' };
+let token = sessionStorage.getItem('ptok') || '', current = null;
+const api = (p, o={}) => fetch(p, { ...o, headers:{ 'content-type':'application/json', authorization:'Bearer ' + token } });
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+$('login').onclick = () => { token = $('tok').value; sessionStorage.setItem('ptok', token); loadQueue(); };
+async function loadQueue() {
+  const r = await api('/api/provider/cases');
+  if (!r.ok) { $('queue').textContent = 'Not authorized.'; return; }
+  const cases = await r.json();
+  $('queue').innerHTML = cases.length ? '' : '<span class="muted">No cases yet.</span>';
+  cases.forEach(c => {
+    const b = document.createElement('button');
+    b.className = 'case' + (c.reviewed ? ' done' : '') + (c.id === current ? ' active' : '');
+    b.innerHTML = `<span class="badge ${esc(c.acuity)}">${esc(LABEL[c.acuity])}</span> ${c.reviewed ? '✓ reviewed' : ''}
+      <div>${esc(c.chiefComplaint)}</div>
+      <div class="muted">${new Date(c.createdAt).toLocaleString()} · conf: ${esc(c.confidence)} · ${esc(c.lang)}${c.booking ? ' · booked ' + new Date(c.booking.start).toLocaleString() : ''}</div>`;
+    b.onclick = () => openCase(c.id); $('queue').appendChild(b);
+  });
+}
+async function openCase(id) {
+  current = id; const s = await (await api('/api/provider/cases/' + id)).json(); loadQueue();
+  const t = s.triage;
+  $('detail').innerHTML = `
+    <span class="badge ${esc(t.acuity)}">AI: ${esc(LABEL[t.acuity])}</span> <span class="muted">confidence ${esc(t.confidence)} · source ${esc(t.source)}</span>
+    ${(s.flags||[]).length ? `<div class="warn"><strong>Red flags:</strong> ${s.flags.map(f=>esc(f.label)).join(', ')}</div>` : ''}
+    ${(t.guardrails||[]).length ? `<div class="warn"><strong>Guardrails fired:</strong> ${t.guardrails.map(esc).join(', ')}</div>` : ''}
+    <h3>Chief complaint</h3><div>${esc(t.chief_complaint)}${t.age != null ? ' · age ' + esc(t.age) : ''}${t.suggested_visit_type ? ' · ' + esc(t.suggested_visit_type) : ''}</div>
+    <h3>Summary</h3><pre>${esc(t.summary)}</pre>
+    <h3>AI reasoning</h3><pre>${esc(t.reasoning)}</pre>
+    ${s.booking ? `<h3>Booking</h3><div>${esc(s.booking.clinic)} · ${new Date(s.booking.start).toLocaleString()}<br>${esc(s.booking.name)} · ${esc(s.booking.phone)}</div>` : ''}
+    <h3>Transcript</h3><div class="chat">${s.messages.map(m => `<div class="m ${m.role}">${esc(m.content)}</div>`).join('')}</div>
+    <h3>Your review</h3>
+    ${s.review ? `<div class="warn">Reviewed by ${esc(s.review.reviewer)}: <strong>${esc(LABEL[s.review.finalAcuity])}</strong>${s.review.overridden ? ' (overrode AI)' : ''}<br>${esc(s.review.notes)}</div>` : ''}
+    <p><select id="final">${Object.entries(LABEL).map(([k,v]) => `<option value="${k}" ${k===(s.review?.finalAcuity||t.acuity)?'selected':''}>${v}</option>`).join('')}</select>
+    <input id="who" placeholder="Your name" value="${esc(s.review?.reviewer||'')}"></p>
+    <textarea id="notes" placeholder="Notes (optional)">${esc(s.review?.notes||'')}</textarea>
+    <p><button class="primary" id="save">${s.review ? 'Update review' : 'Confirm / override'}</button></p>`;
+  $('save').onclick = async () => {
+    await api(`/api/provider/cases/${id}/review`, { method:'POST', body: JSON.stringify({ finalAcuity: $('final').value, notes: $('notes').value, reviewer: $('who').value }) });
+    openCase(id);
+  };
+}
+if (token) loadQueue();
+setInterval(() => token && loadQueue(), 15000);
+</script>
+</body>
+</html>

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Symptom Check</title>
+<style>
+  :root { --bg:#f6f8fa; --card:#fff; --ink:#1b2733; --muted:#5f6f7d; --accent:#0b6e99; --line:#dde3e9; --danger:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); display:flex; justify-content:center; }
+  main { width:100%; max-width:620px; min-height:100dvh; display:flex; flex-direction:column; padding:12px; gap:10px; }
+  header { display:flex; justify-content:space-between; align-items:center; }
+  h1 { font-size:1.15rem; margin:0; }
+  select { font:inherit; padding:4px 6px; }
+  .banner { background:#fdecea; color:var(--danger); border:1px solid #f4c7c3; border-radius:8px; padding:8px 10px; font-size:.9rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  #log { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:4px 0; }
+  .msg { max-width:85%; padding:9px 12px; border-radius:14px; white-space:pre-wrap; }
+  .bot { background:var(--card); border:1px solid var(--line); align-self:flex-start; }
+  .me { background:var(--accent); color:#fff; align-self:flex-end; }
+  .emergency { background:#fdecea; border:2px solid var(--danger); color:#5a0f0a; font-weight:600; }
+  form.send { display:flex; gap:8px; }
+  input[type=text], input[type=tel] { flex:1; font:inherit; padding:10px; border:1px solid var(--line); border-radius:10px; width:100%; }
+  button { font:inherit; padding:10px 16px; border:0; border-radius:10px; background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.alt { background:#e8eef3; color:var(--ink); }
+  .slots { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:8px; margin:10px 0; }
+  .slot { text-align:left; background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .slot.sel { border-color:var(--accent); outline:2px solid var(--accent); }
+  .hidden { display:none !important; }
+  .small { font-size:.85rem; color:var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Symptom Check</h1>
+    <select id="lang" aria-label="Language"><option value="en">English</option><option value="es">Español</option></select>
+  </header>
+  <div class="banner" id="emerg"></div>
+  <div class="small" id="demo"></div>
+
+  <section class="card" id="consent">
+    <p id="consentText"></p>
+    <label><input type="checkbox" id="agree"> <span id="agreeText"></span></label>
+    <p><button id="start" disabled></button></p>
+  </section>
+
+  <section id="chat" class="hidden" style="display:flex;flex-direction:column;flex:1;gap:10px">
+    <div id="log" aria-live="polite"></div>
+    <form class="send" id="form"><input type="text" id="text" autocomplete="off" maxlength="2000"><button id="sendBtn"></button></form>
+  </section>
+
+  <section class="card hidden" id="booking">
+    <strong id="bookTitle"></strong>
+    <div class="slots" id="slots"></div>
+    <p><input type="text" id="bname" autocomplete="name"></p>
+    <p><input type="tel" id="bphone" autocomplete="tel"></p>
+    <button id="bookBtn" disabled></button>
+    <p class="small" id="bookErr" style="color:var(--danger)"></p>
+  </section>
+  <section class="card hidden" id="booked"></section>
+</main>
+
+<script>
+const T = {
+  en: {
+    title:'Symptom Check', demo:'Prototype for testing. Please do not enter real personal health information.', emerg:'If this is an emergency, call 911 now. Do not use this tool for emergencies.',
+    consent:'This tool asks about your symptoms and suggests what level of care may fit. It is not a diagnosis and does not replace a clinician. A clinician at our clinic reviews every result. Your answers are stored securely and shared with our care team.',
+    agree:'I understand and agree', start:'Start', ph:'Describe what is going on…', send:'Send',
+    hello:"Hi, I'm the clinic's intake assistant. What brings you in today?",
+    book:'Pick a time for your visit', name:'Your name', phone:'Phone number', confirm:'Book visit',
+    booked:(b)=>`You're booked at ${b.clinic} on ${new Date(b.start).toLocaleString()}. A clinician will review your intake beforehand. If you get worse, call 911 or go to the ER.`,
+    err:'Something went wrong. If this is an emergency, call 911.', slotGone:'That time was just taken. Please pick another.', invalid:'Please enter your name and a valid phone number.',
+  },
+  es: {
+    title:'Revisión de síntomas', demo:'Prototipo de prueba. Por favor no ingrese información de salud personal real.', emerg:'Si es una emergencia, llame al 911 ahora. No use esta herramienta para emergencias.',
+    consent:'Esta herramienta le pregunta sobre sus síntomas y sugiere qué nivel de atención podría ser adecuado. No es un diagnóstico y no reemplaza a un profesional de salud. Un profesional de nuestra clínica revisa cada resultado. Sus respuestas se almacenan de forma segura y se comparten con nuestro equipo de atención.',
+    agree:'Entiendo y acepto', start:'Comenzar', ph:'Describa lo que le pasa…', send:'Enviar',
+    hello:'Hola, soy el asistente de admisión de la clínica. ¿Qué lo trae hoy?',
+    book:'Elija una hora para su visita', name:'Su nombre', phone:'Número de teléfono', confirm:'Reservar visita',
+    booked:(b)=>`Su cita está reservada en ${b.clinic} el ${new Date(b.start).toLocaleString()}. Un profesional revisará su información antes. Si empeora, llame al 911 o vaya a emergencias.`,
+    err:'Algo salió mal. Si es una emergencia, llame al 911.', slotGone:'Esa hora ya fue tomada. Elija otra.', invalid:'Ingrese su nombre y un teléfono válido.',
+  },
+};
+const $ = id => document.getElementById(id);
+let lang = 'en', sid = null, slotId = null, busy = false;
+
+function applyLang() {
+  const t = T[lang]; document.documentElement.lang = lang;
+  $('title').textContent = t.title; $('demo').textContent = t.demo; $('emerg').textContent = t.emerg; $('consentText').textContent = t.consent;
+  $('agreeText').textContent = t.agree; $('start').textContent = t.start; $('text').placeholder = t.ph;
+  $('sendBtn').textContent = t.send; $('bookTitle').textContent = t.book; $('bname').placeholder = t.name;
+  $('bphone').placeholder = t.phone; $('bookBtn').textContent = t.confirm;
+}
+$('lang').onchange = e => { if (!sid) { lang = e.target.value; applyLang(); } else e.target.value = lang; };
+$('agree').onchange = e => $('start').disabled = !e.target.checked;
+
+function add(text, cls) {
+  const d = document.createElement('div'); d.className = 'msg ' + cls; d.textContent = text;
+  $('log').appendChild(d); $('log').scrollTop = $('log').scrollHeight;
+}
+
+$('start').onclick = async () => {
+  const r = await fetch('/api/sessions', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ lang, consent:true }) });
+  if (!r.ok) return alert(T[lang].err);
+  sid = (await r.json()).id;
+  $('lang').disabled = true; $('consent').classList.add('hidden'); $('chat').classList.remove('hidden');
+  add(T[lang].hello, 'bot'); $('text').focus();
+};
+
+$('form').onsubmit = async e => {
+  e.preventDefault(); if (busy) return;
+  const text = $('text').value.trim(); if (!text) return;
+  $('text').value = ''; add(text, 'me'); busy = true; $('sendBtn').disabled = true;
+  try {
+    const r = await fetch(`/api/sessions/${sid}/messages`, { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ text }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    add(d.reply, d.acuity === 'emergency' ? 'bot emergency' : 'bot');
+    if (d.status === 'triaged') { $('form').classList.add('hidden'); if (d.bookable) showBooking(); }
+  } catch { add(T[lang].err, 'bot'); }
+  busy = false; $('sendBtn').disabled = false;
+};
+
+async function showBooking() {
+  const slots = await (await fetch('/api/slots')).json();
+  $('slots').innerHTML = ''; slotId = null; $('booking').classList.remove('hidden');
+  slots.slice(0, 12).forEach(s => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'slot';
+    b.textContent = `${s.clinic}\n${new Date(s.start).toLocaleString([], { weekday:'short', hour:'numeric', minute:'2-digit' })}`;
+    b.style.whiteSpace = 'pre-line';
+    b.onclick = () => { slotId = s.id; [...$('slots').children].forEach(c => c.classList.remove('sel')); b.classList.add('sel'); check(); };
+    $('slots').appendChild(b);
+  });
+}
+const check = () => $('bookBtn').disabled = !(slotId && $('bname').value.trim() && $('bphone').value.trim());
+$('bname').oninput = $('bphone').oninput = check;
+
+$('bookBtn').onclick = async () => {
+  $('bookErr').textContent = '';
+  const r = await fetch(`/api/sessions/${sid}/book`, { method:'POST', headers:{'content-type':'application/json'},
+    body: JSON.stringify({ slotId, name: $('bname').value, phone: $('bphone').value }) });
+  const d = await r.json();
+  if (r.ok) {
+    $('booking').classList.add('hidden'); $('booked').classList.remove('hidden'); $('booked').textContent = T[lang].booked(d.booking);
+  } else if (d.error === 'slot_unavailable') { $('bookErr').textContent = T[lang].slotGone; showBooking(); }
+  else $('bookErr').textContent = d.error === 'name_and_valid_phone_required' ? T[lang].invalid : T[lang].err;
+};
+applyLang();
+</script>
+</body>
+</html>

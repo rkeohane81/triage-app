@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: triage-demo
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: ANTHROPIC_API_KEY
+        sync: false        # you paste this in Render's dashboard; never commit it
+      - key: PROVIDER_TOKEN
+        sync: false        # long random value for the provider dashboard login
+      - key: DEMO_PASSWORD
+        sync: false        # password testers type to open the site
+      - key: MAX_DAILY_MESSAGES
+        value: "500"       # spend cap: patient messages per day across all users
