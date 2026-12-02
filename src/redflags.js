@@ -117,13 +117,73 @@ export function emergencyMessage(lang, flags = []) {
   return [m.emergency, ids.has('self_harm') && m.selfHarm, ids.has('overdose') && m.poison].filter(Boolean).join('\n\n');
 }
 
-// Final patient-facing text for a triage result. Never returns empty/undefined, even if the
-// model forgot patient_message. For emergencies the safety text always leads.
-export function composeReply({ acuity, modelMessage, lang, flags = [] }) {
+// ---- Patient-facing result message (built AFTER guardrails so it always matches the final care level) ----
+const RESULT = {
+  en: {
+    rec: {
+      self_care: "Based on what you've told me, home care looks reasonable for now.",
+      convenience_care: "Based on what you've told me, a convenience care visit looks like a good fit.",
+      urgent_care: "Based on what you've told me, you should be seen in person soon, ideally today. This looks like more than a convenience care visit usually covers.",
+    },
+    next: {
+      self_care: "What happens next: no visit is needed right now. If you would like to be seen anyway, contact the clinic.",
+      convenience_care: "What happens next: pick a visit time below. A clinician reviews your answers before you are seen and may adjust this recommendation.",
+      urgent_care: "What happens next: a clinician at the clinic will review your answers, but please do not wait on that. Get seen in person soon, at an urgent care center or by contacting the clinic.",
+    },
+    why: 'Why: ', tips: 'In the meantime:', follow: 'Check back in: ',
+    watch: 'Call 911 or go to the ER right away if you notice:',
+    watchDefault: ['trouble breathing', 'chest pain or pressure', 'confusion or fainting', 'severe pain that is getting worse', 'symptoms that quickly get worse'],
+    call: p => `Questions, or cannot be seen soon? Call the clinic at ${p}.`,
+    foot: 'This is not a diagnosis. A clinician at the clinic reviews every result.',
+  },
+  es: {
+    rec: {
+      self_care: 'Seg\u00fan lo que me cont\u00f3, el cuidado en casa parece razonable por ahora.',
+      convenience_care: 'Seg\u00fan lo que me cont\u00f3, una visita de atenci\u00f3n de conveniencia parece adecuada.',
+      urgent_care: 'Seg\u00fan lo que me cont\u00f3, deber\u00eda ser evaluado en persona pronto, idealmente hoy. Parece ser m\u00e1s de lo que una visita de atenci\u00f3n de conveniencia suele cubrir.',
+    },
+    next: {
+      self_care: 'Qu\u00e9 sigue: no necesita una visita por ahora. Si de todos modos desea ser atendido, comun\u00edquese con la cl\u00ednica.',
+      convenience_care: 'Qu\u00e9 sigue: elija una hora para su visita m\u00e1s abajo. Un profesional de salud revisa sus respuestas antes de atenderle y puede ajustar esta recomendaci\u00f3n.',
+      urgent_care: 'Qu\u00e9 sigue: un profesional de la cl\u00ednica revisar\u00e1 sus respuestas, pero por favor no espere por eso. Acuda pronto en persona a un centro de atenci\u00f3n urgente o comun\u00edquese con la cl\u00ednica.',
+    },
+    why: 'Por qu\u00e9: ', tips: 'Mientras tanto:', follow: 'Vuelva a consultar: ',
+    watch: 'Llame al 911 o vaya a emergencias de inmediato si nota:',
+    watchDefault: ['dificultad para respirar', 'dolor u opresi\u00f3n en el pecho', 'confusi\u00f3n o desmayo', 'dolor fuerte que empeora', 's\u00edntomas que empeoran r\u00e1pidamente'],
+    call: p => `\u00bfPreguntas, o no puede ser atendido pronto? Llame a la cl\u00ednica al ${p}.`,
+    foot: 'Esto no es un diagn\u00f3stico. Un profesional de la cl\u00ednica revisa cada resultado.',
+  },
+};
+
+// Model output is untrusted: keep only short plain strings / short string lists.
+const cleanStr = (v, max = 300) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const cleanList = (v, n = 4, max = 140) => (Array.isArray(v) ? v.map(x => cleanStr(x, max)).filter(Boolean).slice(0, n) : []);
+const bullets = xs => xs.map(x => `\u2022 ${x}`).join('\n');
+
+// Final patient-facing text. Never empty/undefined. For emergencies the safety text always leads.
+// `triage` (optional) carries the model's structured fields; the wording around them is fixed here.
+export function composeReply({ acuity, modelMessage, lang, flags = [], triage = null }) {
   const m = MSG[lang] || MSG.en;
-  const own = typeof modelMessage === 'string' ? modelMessage.trim() : '';
+  const r = RESULT[lang] || RESULT.en;
+  const own = cleanStr(modelMessage, 600);
   if (acuity === 'emergency') return [emergencyMessage(lang, flags), own].filter(Boolean).join('\n\n');
-  return own || m[acuity] || m.urgent_care;
+  const level = r.rec[acuity] ? acuity : 'urgent_care';
+  const t = triage || {};
+  const why = cleanStr(t.why_for_patient);
+  const tips = acuity === 'self_care' ? cleanList(t.self_care_tips) : [];
+  const follow = cleanStr(t.follow_up);
+  const watch = cleanList(t.watch_for);
+  const phone = cleanStr(process.env.CLINIC_PHONE, 40);
+  return [
+    r.rec[level] + (why ? `\n${r.why}${why}` : ''),
+    r.next[level],
+    tips.length ? `${r.tips}\n${bullets(tips)}` : '',
+    follow ? `${r.follow}${follow}` : '',
+    `${r.watch}\n${bullets(watch.length ? watch : r.watchDefault)}`,
+    phone ? r.call(phone) : '',
+    own,
+    r.foot,
+  ].filter(Boolean).join('\n\n');
 }
 
 export const ACUITY_ORDER = ['self_care', 'convenience_care', 'urgent_care', 'emergency'];

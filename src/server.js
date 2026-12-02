@@ -179,7 +179,7 @@ app.post('/api/sessions/:id/messages', messageLimiter, async (req, res) => {
     if (ctx.length) {
       s.flags = ctx; s.triage.acuity = 'emergency'; s.triage.guardrails.push('red_flag_forced_emergency');
     }
-    turn.reply = composeReply({ acuity: s.triage.acuity, modelMessage: t.patient_message, lang: s.lang, flags: s.flags || [] });
+    turn.reply = composeReply({ acuity: s.triage.acuity, modelMessage: t.patient_message, lang: s.lang, flags: s.flags || [], triage: s.triage });
     s.triage.patient_message = turn.reply;
   }
   s.messages.push({ role: 'assistant', content: turn.reply, at: new Date().toISOString() });

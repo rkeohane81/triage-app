@@ -63,7 +63,27 @@ test('replies are never empty/undefined and 988 only appears when relevant', () 
   assert.match(composeReply({ acuity: 'emergency', lang: 'en', flags: [{ id: 'self_harm' }] }), /988/);
   assert.match(emergencyMessage('es', [{ id: 'overdose' }]), /1-800-222-1222/);
   assert.ok(composeReply({ acuity: 'convenience_care', modelMessage: '  ', lang: 'es' }).length > 20);
-  assert.equal(composeReply({ acuity: 'self_care', modelMessage: 'Hi', lang: 'en' }), 'Hi');
+  assert.match(composeReply({ acuity: 'self_care', modelMessage: 'Feel better soon!', lang: 'en' }), /Feel better soon!/);
+});
+
+test('result message is specific: why, next steps, warning signs; no timing promises', () => {
+  const tri = { why_for_patient: 'A sore throat with fever for days usually needs an exam.', watch_for: ['trouble breathing', 'cannot swallow saliva'] };
+  const r = composeReply({ acuity: 'convenience_care', modelMessage: '', lang: 'en', triage: tri });
+  assert.match(r, /convenience care visit/);
+  assert.match(r, /Why: A sore throat/);
+  assert.match(r, /pick a visit time below/);
+  assert.match(r, /\u2022 trouble breathing/);
+  assert.match(r, /not a diagnosis/);
+  assert.ok(!/within \d|hours|minutes/i.test(r), 'must not promise a review time');
+  const u = composeReply({ acuity: 'urgent_care', lang: 'es', triage: tri });
+  assert.match(u, /pronto/);
+  const sc = composeReply({ acuity: 'self_care', lang: 'en', triage: { self_care_tips: ['Rest', 'Fluids'], follow_up: 'if not better in 3 days', watch_for: [] } });
+  assert.match(sc, /\u2022 Rest/); assert.match(sc, /not better in 3 days/);
+  assert.match(sc, /\u2022 trouble breathing/, 'falls back to default warning signs');
+  process.env.CLINIC_PHONE = '555-0100';
+  assert.match(composeReply({ acuity: 'urgent_care', lang: 'en' }), /555-0100/);
+  delete process.env.CLINIC_PHONE;
+  assert.ok(!/undefined|\[object/.test(composeReply({ acuity: 'bogus', lang: 'en', triage: { watch_for: 'x', why_for_patient: 5 } })));
 });
 
 test('infant fever is a context flag', () => {

@@ -13,7 +13,7 @@ Rules:
 - Do NOT ask the patient to perform physical exam maneuvers (pressing on areas, bending the neck, checking for swelling, measuring). Ask only about what they have already noticed or can easily report (e.g. temperature if they have a thermometer).
 - After roughly 4-7 questions (fewer if clearly sufficient), call submit_triage.
 - If anything suggests a life-threatening problem, call submit_triage with acuity "emergency" immediately, and tell the patient what to do (call 911 / go to the ER). Only mention the 988 Suicide & Crisis Lifeline if the patient has expressed thoughts of self-harm or suicide.
-- ALWAYS include patient_message when calling submit_triage.
+- When calling submit_triage, ALWAYS fill why_for_patient and watch_for in the patient's language. The app builds the rest of the patient message, so do not repeat the recommendation or next steps in patient_message.
 - When unsure, choose the HIGHER acuity. Never reassure beyond what the information supports.
 - Care levels: self_care (home care is reasonable), convenience_care (suitable for a convenience care visit: minor illness/injury, e.g. cold, UTI, rash, sprain, ear pain), urgent_care (needs prompt in-person evaluation beyond convenience care scope), emergency (call 911/ER).
 - Convenience care is NOT appropriate for: chest pain, stroke symptoms, severe breathing difficulty, major trauma, infants under 3 months with fever, severe abdominal pain, or any suicidal thoughts.
@@ -32,9 +32,13 @@ const TOOL = {
       summary: { type: 'string', description: 'Clinician-facing summary: HPI, pertinent positives/negatives, history, meds, allergies.' },
       reasoning: { type: 'string', description: 'Brief rationale for the chosen acuity.' },
       suggested_visit_type: { type: 'string', description: 'e.g. "Sick visit", "Minor injury", "UTI evaluation"' },
-      patient_message: { type: 'string', description: 'Plain-language message to the patient with the recommendation and next steps. Do not diagnose.' },
+      why_for_patient: { type: 'string', description: "ONE plain-language sentence, in the PATIENT'S language, explaining why this care level fits what they told you (e.g. 'A sore throat with a low fever for several days usually needs an exam and possibly a strep test.'). Do not diagnose." },
+      watch_for: { type: 'array', items: { type: 'string' }, description: "2-4 short warning signs specific to THIS complaint that mean call 911 / go to the ER, in the PATIENT'S language (e.g. 'trouble breathing or swallowing your saliva')." },
+      self_care_tips: { type: 'array', items: { type: 'string' }, description: "Only for self_care: 2-3 safe, simple home-care tips, in the patient's language." },
+      follow_up: { type: 'string', description: "Only for self_care: when to check back / seek care if not improving (e.g. 'if not better in 3 days'), in the patient's language." },
+      patient_message: { type: 'string', description: 'OPTIONAL one friendly closing sentence. The app composes the rest of the message itself.' },
     },
-    required: ['acuity', 'confidence', 'chief_complaint', 'summary', 'reasoning', 'patient_message'],
+    required: ['acuity', 'confidence', 'chief_complaint', 'summary', 'reasoning', 'why_for_patient', 'watch_for'],
   },
 };
 
@@ -59,7 +63,7 @@ async function claudeTurn(messages, patientTurns, lang) {
     messages: messages.map(m => ({ role: m.role, content: m.content })),
   });
   const tool = res.content.find(b => b.type === 'tool_use');
-  if (tool) return { triage: tool.input, reply: tool.input.patient_message };
+  if (tool) return { triage: tool.input, reply: tool.input.patient_message || '' };
   const text = res.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim();
   return { reply: text || 'Could you tell me a bit more about what is going on?' };
 }
